@@ -1,0 +1,66 @@
+name: فتح ونشر من الموبايل
+
+# الملف ده بيفك ضغط المشروع المرفوع من الموبايل وينشره على GitHub Pages.
+# بعد أول مرة: أي تعديل جديد على المستودع بيبني وينشر تلقائي.
+
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    outputs:
+      has_project: ${{ steps.setup.outputs.has_project }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: فك الضغط لو فيه ملف مضغوط
+        id: setup
+        run: |
+          shopt -s nullglob
+          found=0
+          for z in *.zip; do
+            unzip -o "$z"
+            rm -f "$z"
+            found=1
+          done
+          if [ "$found" = "1" ]; then
+            rm -f .github/workflows/deploy.yml
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "فك ضغط المشروع من الموبايل" || echo "مفيش تغييرات جديدة"
+            git push
+          fi
+          echo "has_project=$(test -f package.json && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: unpack
+    if: needs.unpack.outputs.has_project == 'yes'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
